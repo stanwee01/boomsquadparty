@@ -41,6 +41,12 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 .how li{margin:4px 0}
 .go{width:100%;background:var(--o);color:#1d0d00;font-size:21px;min-height:56px}
 .ver{margin:10px 0 0;font-size:13px;color:var(--mute);text-align:center}
+.pick summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;gap:6px;background:#22304d;border:2px solid #34446b;border-radius:12px;padding:8px 12px}
+.pick summary::-webkit-details-marker{display:none}
+.pick summary::after{content:"▾";margin-left:auto;color:var(--mute)}
+.pick[open] summary::after{content:"▴"}
+#pickCount{color:var(--mute);font-size:14px}
+.note{margin:8px 0 0;font-size:13px;color:var(--y)}
 .dl{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:10px;min-height:48px;border-radius:12px;border:2px solid var(--t);color:var(--t);font-weight:700;text-decoration:none}
 .dl:hover{background:rgba(46,196,182,.12)}
 .dl svg{width:20px;height:20px}
@@ -55,15 +61,21 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
     <div class="opt"><b>Puzzles</b><div class="chips" data-k="puzzles"><button class="chip" data-v="5" aria-pressed="true">5</button><button class="chip" data-v="6">6</button><button class="chip" data-v="7">7</button><button class="chip" data-v="8">8</button></div></div>
     <div class="opt"><b>Timer</b><div class="chips" data-k="time"><button class="chip" data-v="180">3 min</button><button class="chip" data-v="240">4 min</button><button class="chip" data-v="300">5 min</button><button class="chip" data-v="360" aria-pressed="true">6 min</button><button class="chip" data-v="420">7 min</button><button class="chip" data-v="480">8 min</button><button class="chip" data-v="600">10 min</button></div></div>
     <div class="opt"><b>Mistakes allowed</b><div class="chips" data-k="strikes"><button class="chip" data-v="3">3</button><button class="chip" data-v="4" aria-pressed="true">4</button><button class="chip" data-v="5">5</button></div></div>
+    <details class="opt pick" id="pickBox"><summary><b style="display:inline">Puzzles in the mix</b> <span id="pickCount"></span></summary>
+      <div class="chips" id="pickChips" style="margin-top:8px"></div>
+      <div class="chips" style="margin-top:8px"><button class="chip" id="pickAll" type="button">Select all</button><button class="chip" id="pickNone" type="button">Clear</button></div>
+      <p class="note" id="pickNote"></p>
+    </details>
     <ol class="how">
       <li><b>Defuser:</b> look at the bomb, describe it, never show it.</li>
       <li><b>Squad:</b> read the Boom Squad Manual, never look at the bomb.</li>
       <li>Drag to turn the bomb. Batteries are on top. With 6+ puzzles, some are on the <b>back</b>.</li>
+      <li>Every new game picks a random mix from the puzzles you choose.</li>
       <li>Make every puzzle light green before the timer hits 0:00.</li>
     </ol>
     <a class="dl" href="/boom-squad-manual.pdf" download="Boom Squad Manual.pdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>Download the Squad Manual (PDF)</a>
     <button class="go" id="goBtn" style="margin-top:10px">Start the countdown</button>
-    <p class="ver">Rules version 2.0 — use the Boom Squad Manual.</p>
+    <p class="ver">Rules version 3.0 — use the Boom Squad Manual.</p>
   </div>
 </div>
 
@@ -81,7 +93,8 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 #bigword.show{opacity:1;transform:scale(1)}
 .end h2{font-size:clamp(36px,9vw,52px);line-height:1.05}
 .end .win{color:var(--t)}.end .lose{color:var(--o)}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+@media(max-width:420px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .stats div{background:#22304d;border-radius:14px;padding:10px}
 .stats b{display:block;font-size:26px;font-weight:800}
 .stats span{font-size:13px;color:var(--mute)}
@@ -106,6 +119,7 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
     <h2 id="endTitle">Defused!</h2>
     <p class="lead" id="endMsg"></p>
     <div class="stats">
+      <div><b id="stTaken">0:00</b><span id="stTakenLbl">time taken</span></div>
       <div><b id="stTime">0:00</b><span>time left</span></div>
       <div><b id="stMods">0/0</b><span>puzzles</span></div>
       <div><b id="stStrikes">0</b><span>mistakes</span></div>
@@ -147,6 +161,15 @@ function buttonAction(color,e){
   if(color==='yellow') return 'tap';
   return 'hold';
 }
+
+const ARROW_RULE={green:0,red:2,blue:1,yellow:3}; // added turns clockwise
+const ARROW_COLORS={green:0x3ccf4e,red:0xff3b3b,blue:0x2f7bff,yellow:0xffd23f};
+const FACE_TABLE={happy:[1,3],sad:[2,1],angry:[3,2],sleepy:[1,2],surprised:[2,3],silly:[3,1]}; // [0-1 batteries, 2-3 batteries]
+const FACES={"happy":[["f","M30 40a5 5 0 1 0 10 0a5 5 0 1 0 -10 0M60 40a5 5 0 1 0 10 0a5 5 0 1 0 -10 0","#1a2238"],["s","M28 60 Q50 82 72 60","#1a2238"]],"sad":[["f","M30 42a5 5 0 1 0 10 0a5 5 0 1 0 -10 0M60 42a5 5 0 1 0 10 0a5 5 0 1 0 -10 0","#1a2238"],["s","M30 76 Q50 56 70 76","#1a2238"]],"angry":[["s","M24 28 L44 38 M76 28 L56 38","#1a2238"],["f","M31 46a5 5 0 1 0 10 0a5 5 0 1 0 -10 0M59 46a5 5 0 1 0 10 0a5 5 0 1 0 -10 0","#1a2238"],["s","M34 72 L66 72","#1a2238"]],"sleepy":[["s","M26 44 Q35 50 44 44 M56 44 Q65 50 74 44","#1a2238"],["f","M45 70a5 5 0 1 0 10 0a5 5 0 1 0 -10 0","#1a2238"]],"surprised":[["f","M27 40a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M57 40a8 8 0 1 0 16 0a8 8 0 1 0 -16 0","#1a2238"],["s","M40 70a10 10 0 1 0 20 0a10 10 0 1 0 -20 0","#1a2238"]],"silly":[["f","M30 40a5 5 0 1 0 10 0a5 5 0 1 0 -10 0","#1a2238"],["s","M57 42 L73 36","#1a2238"],["f","M43 68 Q50 88 57 68 Z","#ff5f8a"],["s","M28 60 Q50 80 72 60","#1a2238"]]};
+const TRAFFIC={'100':'STOP','010':'WAIT','001':'GO','110':'GO','011':'STOP','101':'WAIT','111':'WAIT'};
+const GRID={CAT:'101010101',DOG:'010111010',FISH:'111010010',BIRD:'100100111',FROG:'111101111',BEE:'101101111'};
+const PIANO={RAINBOW:'RYGB',OCEAN:'BBGB',JUNGLE:'GOGY',CANDY:'RROY',ROCKET:'BYOR',THUNDER:'YBYB'};
+const PIANO_COLORS={R:0xff3b3b,O:0xff8a1a,Y:0xffd23f,G:0x3ccf4e,B:0x2f7bff};
 const codeAnswer=(word,e)=>e.batteries>=2?[...CODES[word]].reverse().join(''):CODES[word];
 /* ================================================================================= */
 
@@ -228,7 +251,7 @@ function drawShape(g,name,cx,cy,s){
 }
 
 /* ---------- state ---------- */
-const SET={puzzles:5,time:360,strikes:4};
+const SET={puzzles:5,time:360,strikes:4,mix:['wires','button','shapes','colors','switches','code','knob','arrows','faces','traffic','grid','piano']};
 const G={running:false,time:0,strikes:0,modules:[],edge:null,timerStr:''};
 let bomb=null, backFace=null, timerTex=null, strikeLamps=[], shake=0, fx=null;
 const W=3.3,H=2.25,D=1.1,FZ=D/2;
@@ -392,6 +415,66 @@ function buildKnob(at){
   pressable(button3d(g,0,-.38,.3,.09,'LOCK',0xff7a1a,'#1d0d00'),()=>{ if(mod.solved) return; dir===want?solve(mod):strike(mod); });
 }
 
+
+/* ---------- shared bits for new puzzles ---------- */
+function screen(g,x,y,w,h,cw,ch){ g.add(place(box(w+.04,h+.04,.04,std(0x0a0f1c)),x,y,.1)); const t=canvasTex(cw,ch); const p=glowPlane(w,h,t.t); p.position.set(x,y,.121); g.add(p); return t; }
+function progressDots(g,n,x,y,dx,dy){ const ms=[]; for(let i=0;i<n;i++){ const m=std(0x8a93a8,{emissive:0}); const d=new THREE.Mesh(new THREE.SphereGeometry(.025,12,8),m); d.position.set(x+i*dx,y+i*dy,.1); g.add(d); ms.push(m); }
+  return k=>ms.forEach((m,i)=>{ const on=i<k; m.emissive.setHex(on?0x33ff77:0); m.color.setHex(on?0x33ff77:0x8a93a8); }); }
+/* ---------- 9 arrow pad (new) ---------- */
+function buildArrows(at){
+  const mod=makeModule(at,'arrows'), g=mod.g, tex=screen(g,-.06,.02,.5,.5,256,256); let round=0, cur;
+  const next=()=>{ let n; do{ n={dir:rand(4),color:pick(Object.keys(ARROW_RULE))}; }while(cur&&n.dir===cur.dir&&n.color===cur.color); cur=n; draw(); };
+  const draw=()=>{ const c=tex.g; c.fillStyle='#0d1730'; c.fillRect(0,0,256,256); c.save(); c.translate(128,118); c.rotate(cur.dir*Math.PI/2);
+    c.fillStyle='#'+ARROW_COLORS[cur.color].toString(16).padStart(6,'0'); c.beginPath(); c.moveTo(0,-80); c.lineTo(62,-10); c.lineTo(24,-10); c.lineTo(24,70); c.lineTo(-24,70); c.lineTo(-24,-10); c.lineTo(-62,-10); c.closePath(); c.fill(); c.restore();
+    for(let i=0;i<3;i++){ c.fillStyle=i<round?'#33ff77':'#2b3b63'; c.beginPath(); c.arc(98+i*30,232,9,0,7); c.fill(); } tex.t.needsUpdate=true; };
+  next();
+  [[0,-.06,.37,'▲'],[2,-.06,-.36,'▼'],[3,-.41,.02,'◀'],[1,.3,.02,'▶']].forEach(([d,x,y,a])=>pressable(button3d(g,x,y,.13,.13,a,0x2a3858,'#ffffff',170),()=>{
+    if(mod.solved) return; if(d===(cur.dir+ARROW_RULE[cur.color])%4){ round++; if(round===3){ draw(); solve(mod); } else next(); } else { round=0; strike(mod); next(); } },.02));
+}
+/* ---------- 10 mood panel (new) ---------- */
+function drawFace(c,name,s){ c.save(); c.scale(s/100,s/100); c.fillStyle='#ffd23f'; c.beginPath(); c.arc(50,50,44,0,7); c.fill(); c.lineWidth=3; c.strokeStyle='#1a2238'; c.stroke();
+  for(const [k,d,col] of FACES[name]){ const p=new Path2D(d); c.lineCap='round'; if(k==='f'){ c.fillStyle=col; c.fill(p); } else { c.strokeStyle=col; c.lineWidth=5; c.stroke(p); } } c.restore(); }
+function buildFaces(at){
+  const mod=makeModule(at,'faces'), g=mod.g, tex=screen(g,-.04,.15,.42,.42,256,256), prog=progressDots(g,2,.3,.2,0,-.1); let round=0, face;
+  const next=()=>{ let n; do{ n=pick(Object.keys(FACE_TABLE)); }while(n===face); face=n; const c=tex.g; c.fillStyle='#e8f6ff'; c.fillRect(0,0,256,256); c.translate(20,20); drawFace(c,face,216); c.setTransform(1,0,0,1,0,0); tex.t.needsUpdate=true; };
+  next();
+  [-.26,0,.26].forEach((x,i)=>pressable(button3d(g,x,-.31,.2,.15,String(i+1),0x2a3858,'#ffffff'),()=>{
+    if(mod.solved) return; if(i+1===FACE_TABLE[face][G.edge.batteries>=2?1:0]){ round++; prog(round); if(round===2) solve(mod); else next(); } else { round=0; prog(0); strike(mod); next(); } }));
+}
+/* ---------- 11 traffic light (new) ---------- */
+function buildTraffic(at){
+  const mod=makeModule(at,'traffic'), g=mod.g, prog=progressDots(g,2,-.34,.4,.1,0); let round=0, pat;
+  g.add(place(rbox(.28,.74,.08,.05,std(0x1a2238)),-.2,0,.12));
+  const lamps=[0xff3b3b,0xffd23f,0x3ccf4e].map((col,i)=>{ const m=std(0x262a33,{emissive:col,emissiveIntensity:0}); m.userData.col=col; const l=new THREE.Mesh(new THREE.SphereGeometry(.085,24,16),m); l.scale.z=.6; l.position.set(-.2,.23-i*.23,.17); g.add(l); return m; });
+  const next=()=>{ let n; do{ n=pick(Object.keys(TRAFFIC)); }while(n===pat); pat=n; lamps.forEach((m,i)=>{ const on=pat[i]==='1'; m.emissiveIntensity=on?1.8:0; m.color.setHex(on?m.userData.col:0x262a33); }); };
+  next();
+  [['STOP',0xff3b3b,.22],['WAIT',0xffd23f,0],['GO',0x3ccf4e,-.22]].forEach(([w,col,y])=>pressable(button3d(g,.2,y,.3,.15,w,col,'#1a2238'),()=>{
+    if(mod.solved) return; if(TRAFFIC[pat]===w){ round++; prog(round); if(round===2){ lamps.forEach(m=>{ m.emissiveIntensity=0; m.color.setHex(0x262a33); }); solve(mod); } else next(); } else { round=0; prog(0); strike(mod); next(); } }));
+}
+/* ---------- 12 light grid (new) ---------- */
+function buildGrid(at){
+  const mod=makeModule(at,'grid'), g=mod.g, word=pick(Object.keys(GRID)), target=GRID[word]; let st;
+  do{ st=[...Array(9)].map(()=>Math.random()<.4?'1':'0'); }while(st.join('')===target);
+  const tex=screen(g,-.06,.37,.46,.12,384,100); const c=tex.g; c.fillStyle='#0b1a14'; c.fillRect(0,0,384,100); c.font='700 70px "Courier New",monospace'; c.textAlign='center'; c.textBaseline='middle'; c.fillStyle='#5dffb0'; c.fillText(word,192,54); tex.t.needsUpdate=true;
+  for(let i=0;i<9;i++){ const x=(i%3-1)*.19-.06, y=.15-(i/3|0)*.18;
+    const m=std(0x3a4560,{emissive:0xffd23f,emissiveIntensity:0}); const k=rbox(.15,.15,.06,.03,m); k.position.set(x,y,.11); g.add(k);
+    const set=()=>{ const on=st[i]==='1'; m.emissiveIntensity=on?1.2:0; m.color.setHex(on?0xffe680:0x3a4560); }; set();
+    k.userData.onDown=()=>{ if(mod.solved) return; st[i]=st[i]==='1'?'0':'1'; set(); sfx.click(); }; }
+  pressable(button3d(g,.33,-.33,.24,.12,'DONE',0x3ccf4e,'#0c2410'),()=>{ if(mod.solved) return; st.join('')===target?solve(mod):strike(mod); });
+}
+/* ---------- 13 piano keys (new) ---------- */
+function buildPiano(at){
+  const mod=makeModule(at,'piano'), g=mod.g, song=pick(Object.keys(PIANO)), seq=PIANO[song]; let step=0;
+  const tex=screen(g,-.04,.33,.6,.14,512,120); const c=tex.g; c.fillStyle='#0b1a14'; c.fillRect(0,0,512,120); c.font='700 72px "Courier New",monospace'; c.textAlign='center'; c.textBaseline='middle'; c.fillStyle='#5dffb0'; c.fillText(song,256,64); tex.t.needsUpdate=true;
+  const prog=progressDots(g,4,-.15,.18,.1,0);
+  const notes={R:262,O:294,Y:330,G:392,B:440};
+  'ROYGB'.split('').forEach((k,i)=>{ const kg=new THREE.Group(); kg.position.set(-.32+i*.16,-.14,0); g.add(kg);
+    kg.add(place(rbox(.14,.48,.07,.03,std(0xffffff)),0,0,.115));
+    kg.add(place(rbox(.12,.12,.02,.02,std(PIANO_COLORS[k],{emissive:PIANO_COLORS[k],emissiveIntensity:.15})),0,-.16,.155));
+    kg.userData.onDown=()=>{ kg.position.z=-.03; setTimeout(()=>kg.position.z=0,140); sfx.tone(notes[k],.3,'triangle',.12); if(mod.solved) return;
+      if(k===seq[step]){ step++; prog(step); if(step===4) solve(mod); } else { step=0; prog(0); strike(mod); } }; });
+}
+
 /* ---------- case, blanks, batteries ---------- */
 function buildBlank(at){
   const g=makePlate(at,0xc9d0de);
@@ -409,12 +492,13 @@ function buildCase(){
     const cap=new THREE.Mesh(new THREE.CylinderGeometry(.11,.11,.12,24),std(0x2ec4b6)); cap.rotation.x=Math.PI/2; cap.position.set(x,H/2+.11,.25); bomb.add(cap);
     const nub=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.04,12),std(0xdddddd,{metalness:.8})); nub.rotation.x=Math.PI/2; nub.position.set(x,H/2+.11,.33); bomb.add(nub); }
 }
-const BUILDERS=[buildWires,buildButton,buildShapes,buildColors,buildSwitches,buildCode,buildMaze,buildKnob];
+const PUZZLES=[['wires','Wires',buildWires],['button','Big Button',buildButton],['shapes','Shape Buttons',buildShapes],['colors','Colour Match',buildColors],['switches','Switches',buildSwitches],['code','Code Lock',buildCode],['maze','Maze',buildMaze],['knob','Turn Knob',buildKnob],['arrows','Arrow Pad',buildArrows],['faces','Mood Panel',buildFaces],['traffic','Traffic Light',buildTraffic],['grid','Light Grid',buildGrid],['piano','Piano Keys',buildPiano]];
 function buildBomb(){
   if(bomb){ scene.remove(bomb); disposeTree(bomb); }
   bomb=new THREE.Group(); scene.add(bomb); G.modules=[];
   buildCase(); buildTimer();
-  const mods=shuffle(BUILDERS).slice(0,SET.puzzles);
+  const pool=PUZZLES.filter(p=>SET.mix.includes(p[0])).map(p=>p[2]);
+  let mods=shuffle(pool).slice(0,SET.puzzles); while(mods.length<SET.puzzles) mods.push(pick(pool));
   const front=shuffle([0,2,3,4,5]).map(s=>[0,s]), backs=shuffle([0,1,2,3,4,5]).map(s=>[1,s]);
   const spots=[...front,...backs];
   spots.forEach((at,i)=>{ if(mods[i]) mods[i](at); else if(at[0]===0||SET.puzzles>5) buildBlank(at); });
@@ -446,7 +530,7 @@ function startGame(){
 }
 function endScreen(won,msg){
   $('#endTitle').textContent=won?'Defused!':'BOOM.'; $('#endTitle').className=won?'win':'lose'; $('#endMsg').textContent=msg;
-  $('#stTime').textContent=fmt(G.time); $('#stMods').textContent=`${G.modules.filter(m=>m.solved).length}/${G.modules.length}`; $('#stStrikes').textContent=G.strikes;
+  $('#stTime').textContent=fmt(G.time); const taken=Math.max(0,Math.round(SET.time-G.time)); $('#stTaken').textContent=`${Math.floor(taken/60)}:${String(taken%60).padStart(2,'0')}`; $('#stTakenLbl').textContent=won?'time taken':'time played'; $('#stMods').textContent=`${G.modules.filter(m=>m.solved).length}/${G.modules.length}`; $('#stStrikes').textContent=G.strikes;
   $('#endOv').classList.remove('hide'); $('#tip').classList.add('hide');
 }
 function particles(colors,n,speed,gravity,size,fireball){
@@ -458,7 +542,7 @@ function particles(colors,n,speed,gravity,size,fireball){
   fx={grp,geo,vel,pm,gravity,fb,t:0};
 }
 function win(){ G.running=false; sfx.win(); buzzPhone([60,60,60]); bigWord('DEFUSED!','#2ec4b6'); particles([0xff7a1a,0xffd23f,0x2ec4b6,0xffffff,0x2f7bff],500,5,5,.09,false);
-  setTimeout(()=>endScreen(true,`Squad goals. ${fmt(G.time)} left on the clock. Try more puzzles or a shorter timer.`),1500); }
+  const tk=Math.max(0,Math.round(SET.time-G.time)), mm=Math.floor(tk/60), ss=tk%60; setTimeout(()=>endScreen(true,`Defused in ${mm?mm+' min ':''}${ss} sec! Try more puzzles or a shorter timer to beat it.`),1500); }
 function explode(why){
   if(!G.running) return; G.running=false; sfx.boom(); buzzPhone([400,80,500]);
   const f=$('#flash'); f.style.transition='none'; f.style.opacity=1; requestAnimationFrame(()=>requestAnimationFrame(()=>{ f.style.transition='opacity 1.4s ease-out'; f.style.opacity=0; }));
@@ -468,8 +552,19 @@ function explode(why){
 
 document.querySelectorAll('.chips').forEach(gr=>gr.addEventListener('click',e=>{ const b=e.target.closest('.chip'); if(!b) return;
   SET[gr.dataset.k]=+b.dataset.v; gr.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===b)); }));
-try{ const s=JSON.parse(localStorage.getItem('boomsquad')||'null'); if(s){ Object.assign(SET,s); document.querySelectorAll('.chips').forEach(gr=>gr.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===SET[gr.dataset.k]))); } }catch(e){}
-const go=()=>{ try{ localStorage.setItem('boomsquad',JSON.stringify(SET)); }catch(e){} startGame(); };
+try{ const s=JSON.parse(localStorage.getItem('boomsquad3')||'null'); if(s){ Object.assign(SET,s); if(!Array.isArray(SET.mix)) SET.mix=PUZZLES.map(p=>p[0]).filter(x=>x!=='maze'); SET.mix=SET.mix.filter(id=>PUZZLES.some(p=>p[0]===id)); document.querySelectorAll('.chips').forEach(gr=>gr.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===SET[gr.dataset.k]))); } }catch(e){}
+function renderPick(){
+  $('#pickChips').innerHTML=PUZZLES.map(([id,name])=>`<button class="chip" type="button" data-id="${id}" aria-pressed="${SET.mix.includes(id)}">${name}</button>`).join('');
+  const n=SET.mix.length; $('#pickCount').textContent=`${n} of ${PUZZLES.length}`;
+  $('#pickNote').textContent=!n?'Pick at least one puzzle.':(n<SET.puzzles?`Only ${n} picked for ${SET.puzzles} puzzles, so some will repeat.`:'');
+  $('#goBtn').disabled=!n; $('#goBtn').style.opacity=n?1:.5;
+}
+$('#pickChips').addEventListener('click',e=>{ const b=e.target.closest('.chip'); if(!b) return; const id=b.dataset.id; SET.mix=SET.mix.includes(id)?SET.mix.filter(x=>x!==id):[...SET.mix,id]; renderPick(); });
+$('#pickAll').onclick=()=>{ SET.mix=PUZZLES.map(p=>p[0]); renderPick(); };
+$('#pickNone').onclick=()=>{ SET.mix=[]; renderPick(); };
+document.querySelector('[data-k=puzzles]').addEventListener('click',()=>setTimeout(renderPick));
+renderPick();
+const go=()=>{ try{ localStorage.setItem('boomsquad3',JSON.stringify(SET)); }catch(e){} startGame(); };
 $('#goBtn').onclick=go; $('#againBtn').onclick=go;
 $('#menuBtn').onclick=()=>{ $('#endOv').classList.add('hide'); $('#startOv').classList.remove('hide'); $('#hud').classList.add('hide'); };
 $('#quitBtn').onclick=()=>{ if(!G.running) return; G.running=false; $('#hud').classList.add('hide'); $('#tip').classList.add('hide'); $('#startOv').classList.remove('hide'); };
